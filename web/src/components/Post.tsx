@@ -1,15 +1,18 @@
 import type { Event } from "nostr-tools";
 import { formatTime, type Profile } from "../lib/posts";
 import { shortKey } from "../lib/keys";
+import { splitHashtags } from "../lib/hashtags";
 
 type Props = {
   event: Event;
+  children?: React.ReactNode;
+  context?: string;
   profile?: Profile;
   /** The author's handle on this relay, if they are a member. */
   handle?: string;
 };
 
-export function Post({ event, profile, handle }: Props) {
+export function Post({ event, profile, handle, children, context }: Props) {
   const name = profile?.name || handle || shortKey(event.pubkey);
 
   return (
@@ -34,7 +37,19 @@ export function Post({ event, profile, handle }: Props) {
             {formatTime(event.created_at)}
           </time>
         </header>
-        <p className="post-content">{event.content}</p>
+        {context && <div className="reply-context">{context}</div>}
+        <p className="post-content">
+          {splitHashtags(event.content).map(({ text, tag }, index) =>
+            tag ? (
+              <a key={index} className="hashtag" href={"?tag=" + encodeURIComponent(tag)}>
+                {text}
+              </a>
+            ) : (
+              text
+            ),
+          )}
+        </p>
+        {children}
       </div>
     </article>
   );
