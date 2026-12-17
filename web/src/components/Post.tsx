@@ -7,6 +7,7 @@ import { splitHashtags } from "../lib/hashtags";
 type Props = {
   event: Event;
   children?: React.ReactNode;
+  context?: string;
   profile?: Profile;
   /** The author's handle on this relay, if they are a member. */
   handle?: string;
@@ -24,7 +25,7 @@ function validHttpsUrl(raw?: string): string | undefined {
   }
 }
 
-export function Post({ event, profile, handle, children }: Props) {
+export function Post({ event, profile, handle, children, context }: Props) {
   const name = profile?.name || handle || shortKey(event.pubkey);
   const picture = validHttpsUrl(profile?.picture);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
@@ -56,6 +57,7 @@ export function Post({ event, profile, handle, children }: Props) {
             {formatTime(event.created_at)}
           </time>
         </header>
+        {context && <div className="reply-context">{context}</div>}
         <p className="post-content">
           {splitHashtags(event.content).map(({ text, tag }, index) =>
             tag ? (
