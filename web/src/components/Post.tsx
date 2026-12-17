@@ -2,9 +2,11 @@ import { useState } from "react";
 import type { Event } from "nostr-tools";
 import { formatTime, type Profile } from "../lib/posts";
 import { shortKey } from "../lib/keys";
+import { splitHashtags } from "../lib/hashtags";
 
 type Props = {
   event: Event;
+  children?: React.ReactNode;
   profile?: Profile;
   /** The author's handle on this relay, if they are a member. */
   handle?: string;
@@ -22,7 +24,7 @@ function validHttpsUrl(raw?: string): string | undefined {
   }
 }
 
-export function Post({ event, profile, handle }: Props) {
+export function Post({ event, profile, handle, children }: Props) {
   const name = profile?.name || handle || shortKey(event.pubkey);
   const picture = validHttpsUrl(profile?.picture);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
@@ -54,7 +56,18 @@ export function Post({ event, profile, handle }: Props) {
             {formatTime(event.created_at)}
           </time>
         </header>
-        <p className="post-content">{event.content}</p>
+        <p className="post-content">
+          {splitHashtags(event.content).map(({ text, tag }, index) =>
+            tag ? (
+              <a key={index} className="hashtag" href={"?tag=" + encodeURIComponent(tag)}>
+                {text}
+              </a>
+            ) : (
+              text
+            ),
+          )}
+        </p>
+        {children}
       </div>
     </article>
   );
