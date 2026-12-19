@@ -19,6 +19,8 @@ from .events import HEX_64
 from .relay import Relay
 from .store import Store
 
+TRENDING_CACHE_SECONDS = 60
+
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
@@ -64,6 +66,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 for m in store.members()
             ]
         }
+
+    trending_cache: dict[str, object] = {"at": None, "tags": []}
+
+    @app.get("/api/trending")
+    async def trending():
+        now = store.now()
+        cached_at = trending_cache["at"]
+        if cached_at is None or abs(now - cached_at) >= TRENDING_CACHE_SECONDS:
+            trending_cache["tags"] = store.trending_tags()
+            trending_cache["at"] = now
+        return {"tags": trending_cache["tags"]}
 
     @app.get("/calendar/{handle}.ics")
     async def calendar_feed(handle: str):
