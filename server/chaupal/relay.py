@@ -115,6 +115,12 @@ class Client:
         self.loads += 1
         self.loading_sub = sub_id
 
+    def cancel_load(self, sub_id: str) -> None:
+        if self.loading_sub == sub_id:
+            self.held = []
+            self.loading_sub = None
+            self.loads = max(0, self.loads - 1)
+
     def finish_load(self, sub_id: str) -> None:
         """Queue the EOSE, and then the live events that were held back for it."""
         self._queue_answer(to_json(["EOSE", sub_id]), self._eose_sent)
@@ -308,44 +314,54 @@ class Relay:
         if problem:
             client.answer("OK", event_id, False, f"invalid: {problem}")
             return
-        if self.store.is_banned(event["pubkey"]):
-            client.answer("OK", event_id, False, "restricted: this key has been banned")
-            return
-        exp, exp_problem = parse_expiration(event)
-        if exp_problem:
-            client.answer("OK", event_id, False, f"invalid: {exp_problem}")
-            return
-        if exp is not None and exp <= self.now():
-            client.answer("OK", event_id, False, "invalid: event has expired")
-            return
-        # Anyone can read, but only members can post.
-        member = self.store.member(event["pubkey"])
-        if not member:
-            client.answer("OK", event_id, False, "restricted: only members can post here")
-            return
-        if event["kind"] in CALENDAR_KINDS and member["role"] not in (
-            "club",
-            "bhawan",
-            "department",
-        ):
+        try:
+            if self.store.is_banned(event["pubkey"]):
+                client.answer("OK", event_id, False, "restricted: this key has been banned")
+                return
+            exp, exp_problem = parse_expiration(event)
+            if exp_problem:
+                client.answer("OK", event_id, False, f"invalid: {exp_problem}")
+                return
+            if exp is not None and exp <= self.now():
+                client.answer("OK", event_id, False, "invalid: event has expired")
+                return
+            # Anyone can read, but only members can post.
+            member = self.store.member(event["pubkey"])
+            if not member:
+                client.answer("OK", event_id, False, "restricted: only members can post here")
+                return
+            if event["kind"] in CALENDAR_KINDS and member["role"] not in (
+                "club",
+                "bhawan",
+                "department",
+            ):
+                client.answer(
+                    "OK",
+                    event_id,
+                    False,
+                    "restricted: only clubs, bhawans, and departments can post calendar events",
+                )
+                return
+            if not self.store.add_event(event):
+                if self.store.has_event(event_id):
+                    client.answer("OK", event_id, True, "duplicate: already have this event")
+                else:
+                    client.answer("OK", event_id, False, "invalid: event has been superseded")
+                return
+        except Exception:
+            log.exception("unexpected error saving EVENT %s", event_id)
             client.answer(
-                "OK",
-                event_id,
-                False,
-                "restricted: only clubs, bhawans, and departments can post calendar events",
+                "OK", event_id, False, "error: could not save that event, please try again"
             )
-            return
-        if not self.store.add_event(event):
-            if self.store.has_event(event_id):
-                client.answer("OK", event_id, True, "duplicate: already have this event")
-            else:
-                client.answer("OK", event_id, False, "invalid: event has been superseded")
             return
 
         # The OK is queued before the feed reader can queue the event, so it comes first.
         # add_event() put the event in the feed, unless it's a report: those are never sent.
         client.answer("OK", event_id, True, "")
-        self.wake()
+        try:
+            self.wake()
+        except Exception:
+            log.exception("unexpected error waking feed reader after EVENT %s", event_id)
 
     async def on_req(self, client: Client, sub_id: object, filters: list) -> None:
         if not is_text(sub_id) or not 1 <= len(sub_id) <= 64:
@@ -366,20 +382,27 @@ class Relay:
         # are in the saved events, so the reader only sends this subscription newer ones.
         # Nothing may await between the snapshot and subscribing, or the reader could pass
         # rows this subscription should get.
-        since, version, events = self.store.snapshot(filters, self.settings.max_limit)
-        client.subscriptions[sub_id] = filters
-        client.since[sub_id] = since
-        client.start_load(sub_id)
-        if sub_id.startswith(FEED_PREFIX):
-            # A reconnect may have missed a hide or unhide while offline.
-            client.answer("VISIBILITY", sub_id, version)
-        for event in events:
+        try:
+            since, version, events = self.store.snapshot(filters, self.settings.max_limit)
+            client.subscriptions[sub_id] = filters
+            client.since[sub_id] = since
+            client.start_load(sub_id)
+            if sub_id.startswith(FEED_PREFIX):
+                # A reconnect may have missed a hide or unhide while offline.
+                client.answer("VISIBILITY", sub_id, version)
+            for event in events:
+                await client.room.wait()
+                # A moderator may have hidden a result while this waited for room.
+                if not self.store.is_event_hidden(event):
+                    client.answer("EVENT", sub_id, event)
             await client.room.wait()
-            # A moderator may have hidden a result while this waited for room.
-            if not self.store.is_event_hidden(event):
-                client.answer("EVENT", sub_id, event)
-        await client.room.wait()
-        client.finish_load(sub_id)
+            client.finish_load(sub_id)
+        except Exception:
+            log.exception("unexpected error handling REQ %s", sub_id)
+            client.cancel_load(sub_id)
+            client.subscriptions.pop(sub_id, None)
+            client.since.pop(sub_id, None)
+            client.answer("CLOSED", sub_id, "error: could not load events, please try again")
 
     def wake(self) -> None:
         """Tell this process's feed reader there's something new, instead of waiting for it."""
