@@ -101,3 +101,62 @@ def test_trending_endpoint_and_cache(client, store, new_key, monkeypatch):
             {"tag": "second", "count": 1},
         ]
     }
+
+
+def test_trending_counts_only_posts_and_calendar_events(store, new_key, monkeypatch):
+    monkeypatch.setattr(store, "now", lambda: 10_000_000)
+    alice = new_key()
+    bob = new_key()
+
+    # Profile (0), reaction (7), and bookmark list (10003) should not trend.
+    store.add_event(
+        sign_event(alice, 0, '{"name":"alice"}', [["t", "profileonly"]], created_at=9_999_000)
+    )
+    store.add_event(sign_event(alice, 7, "+", [["t", "likeonly"]], created_at=9_999_100))
+    store.add_event(sign_event(alice, 10003, "", [["t", "bookmarkonly"]], created_at=9_999_200))
+
+    # Kind 1 posts and kind 31922/31923 calendar events should count.
+    store.add_event(sign_event(alice, 1, "post", [["t", "campus"]], created_at=9_999_300))
+    store.add_event(
+        sign_event(
+            bob,
+            31923,
+            "quiz",
+            [["d", "quiz-1"], ["title", "Quiz"], ["start", "10000100"], ["t", "campus"]],
+            created_at=9_999_400,
+        )
+    )
+
+    assert store.trending_tags() == [{"tag": "campus", "count": 2}]
+
+
+def test_trending_excludes_hidden_calendar_slots(store, new_key, monkeypatch):
+    monkeypatch.setattr(store, "now", lambda: 10_000_000)
+    club = new_key()
+
+    cal = sign_event(
+        club,
+        31923,
+        "hidden event",
+        [["d", "fest-1"], ["title", "Fest"], ["start", "10000100"], ["t", "fest"]],
+        created_at=9_999_000,
+    )
+    store.add_event(cal)
+    assert store.trending_tags() == [{"tag": "fest", "count": 1}]
+
+    assert store.set_hidden(cal["id"], True)
+    assert store.trending_tags() == []
+
+    # Replacing the calendar event keeps the slot hidden, so it still must not count.
+    cal_v2 = sign_event(
+        club,
+        31923,
+        "updated hidden event",
+        [["d", "fest-1"], ["title", "Fest v2"], ["start", "10000100"], ["t", "fest"]],
+        created_at=9_999_100,
+    )
+    store.add_event(cal_v2)
+    assert store.trending_tags() == []
+
+    assert store.set_hidden(cal_v2["id"], False)
+    assert store.trending_tags() == [{"tag": "fest", "count": 1}]
