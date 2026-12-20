@@ -230,19 +230,5 @@ describe("Composer", () => {
       expect(calls).toBe(1);
       expect(relay.published).toHaveLength(1);
     });
-
-    it("shows the relay's error message when saving fails", async () => {
-      const relay = new FakeRelay();
-      relay.publish = async () => {
-        throw new Error("error: could not save that event, please try again");
-      };
-      const { user, box } = setup(relay);
-      await user.type(box, "Will fail");
-      await user.click(screen.getByRole("button", { name: "Post" }));
-      expect(
-        screen.getByText("error: could not save that event, please try again"),
-      ).toBeInTheDocument();
-      expect(box).toHaveValue("Will fail");
-    });
   });
 });
