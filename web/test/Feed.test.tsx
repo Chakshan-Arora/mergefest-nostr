@@ -595,6 +595,35 @@ describe("Feed likes subscriptions", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("hides trending hashtags on the Bookmarks tab", async () => {
+    const relay = new FakeRelay();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ tags: [{ tag: "quiz", count: 4 }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+    );
+    try {
+      render(
+        <Feed
+          relay={relay as unknown as Relay}
+          handles={new Map()}
+          currentPubkey={"a".repeat(64)}
+        />,
+      );
+      expect(await screen.findByRole("navigation", { name: "Trending hashtags" })).toBeVisible();
+      fireEvent.click(screen.getByRole("tab", { name: "Bookmarks" }));
+      expect(screen.queryByRole("navigation", { name: "Trending hashtags" })).toBeNull();
+      fireEvent.click(screen.getByRole("tab", { name: "All posts" }));
+      expect(screen.getByRole("navigation", { name: "Trending hashtags" })).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("Feed while you're reading", () => {

@@ -115,7 +115,8 @@ def test_trending_counts_only_posts_and_calendar_events(store, new_key, monkeypa
     store.add_event(sign_event(alice, 7, "+", [["t", "likeonly"]], created_at=9_999_100))
     store.add_event(sign_event(alice, 10003, "", [["t", "bookmarkonly"]], created_at=9_999_200))
 
-    # Kind 1 posts and kind 31922/31923 calendar events should count.
+    # Kind 1 posts, kind 1068 polls, and kind 31922/31923 calendar events should count.
+    carol = new_key()
     store.add_event(sign_event(alice, 1, "post", [["t", "campus"]], created_at=9_999_300))
     store.add_event(
         sign_event(
@@ -126,8 +127,20 @@ def test_trending_counts_only_posts_and_calendar_events(store, new_key, monkeypa
             created_at=9_999_400,
         )
     )
+    store.add_event(
+        sign_event(
+            carol,
+            1068,
+            "Best mess?",
+            [["option", "a", "Rajma"], ["option", "b", "Chole"], ["t", "polltag"]],
+            created_at=9_999_500,
+        )
+    )
 
-    assert store.trending_tags() == [{"tag": "campus", "count": 2}]
+    assert store.trending_tags() == [
+        {"tag": "campus", "count": 2},
+        {"tag": "polltag", "count": 1},
+    ]
 
 
 def test_trending_excludes_hidden_calendar_slots(store, new_key, monkeypatch):
